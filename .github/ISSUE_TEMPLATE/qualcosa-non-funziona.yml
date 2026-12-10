@@ -1,0 +1,37 @@
+name: Qualcosa non funziona
+description: GSE in un minuto si è fermato, ha sbagliato o il portale è cambiato. Senza i dati del lavoro.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Niente dati del cliente o del lavoro: nomi, codici fiscali, IBAN, indirizzi, importi. Bastano dati inventati."
+  - type: textarea
+    id: cosa
+    attributes:
+      label: Cosa è successo
+    validations:
+      required: true
+  - type: textarea
+    id: atteso
+    attributes:
+      label: Cosa ti aspettavi
+  - type: dropdown
+    id: dove
+    attributes:
+      label: Dove
+      options: ["Claude desktop, Cowork", "Claude desktop, Code", "Claude Code nel terminale"]
+    validations:
+      required: true
+  - type: input
+    id: versione
+    attributes:
+      label: Versione di GSE in un minuto
+  - type: input
+    id: sistema
+    attributes:
+      label: Sistema
+  - type: textarea
+    id: output
+    attributes:
+      label: Messaggio di errore
+      render: text

@@ -1,0 +1,11 @@
+name: Richiedi un servizio o un intervento
+description: Un servizio del GSE o un caso del Conto Termico che GSE in un minuto non copre ancora.
+labels: [richiesta]
+body:
+  - type: textarea
+    id: cosa
+    attributes:
+      label: Quale servizio, intervento o caso
+      description: Per esempio l'accesso a prenotazione per una PA, o un altro servizio del GSE. Senza dati di clienti.
+    validations:
+      required: true

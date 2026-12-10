@@ -1,0 +1,42 @@
+#!/bin/sh
+# Runs the skill's Python scripts: `sh py script.py args...`. They need Python 3.9+ and no
+# packages. A real one already on the computer is used as it is; never the macOS stub
+# /usr/bin/python3 without the Command Line Tools (it opens an install dialog) nor the Windows
+# Store alias (it opens the Store). GSE_IN_UN_MINUTO_PYTHON=<path> picks one. Nothing here
+# downloads anything: with no Python it says how to install one, in Italian on stderr, and stops.
+set -eu
+
+ok() { # a usable Python: runs, is 3.9 or newer
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+
+installed() {
+  for c in python3 python; do
+    p=$(command -v "$c" 2>/dev/null) || continue
+    case "$p" in *WindowsApps*) continue ;; esac  # the Store alias
+    if [ "$p" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ]; then
+      xcode-select -p >/dev/null 2>&1 || continue  # the stub, until the Command Line Tools are in
+    fi
+    if ok "$p"; then echo "$p"; return 0; fi
+  done
+  return 1
+}
+
+none() { # no Python 3.9+ on this computer: say how to get one, and stop
+  case "$(uname -s)" in
+    Darwin)
+      xcode-select --install >/dev/null 2>&1 || true
+      echo "GSE in un minuto: su questo Mac manca Python. macOS apre una finestra per installare gli «strumenti per sviluppatori» di Apple: installali (gratis, qualche minuto), poi riprova." >&2 ;;
+    MINGW* | MSYS* | CYGWIN*)
+      echo "GSE in un minuto: su questo computer manca Python 3. Installalo da python.org (spunta «Add python.exe to PATH»), riapri l'app e riprova." >&2 ;;
+    *)
+      echo "GSE in un minuto: su questo computer manca Python 3 (3.9 o più recente): installalo, poi riprova." >&2 ;;
+  esac
+  return 1
+}
+
+case "${GSE_IN_UN_MINUTO_PYTHON:-}" in
+  "") py=$(installed) || py=$(none) ;;
+  *) py=$GSE_IN_UN_MINUTO_PYTHON ;;
+esac
+exec "$py" "$@"
