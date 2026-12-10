@@ -6,7 +6,7 @@ dove comincia la tua parte: codice fiscale del cliente, dati bancari, dichiarazi
 Strumento indipendente, non del GSE. Non è una consulenza: Claude può sbagliare, e il controllo finale è tuo.
 
 Come installarlo e usarlo: [plugins/gse-in-un-minuto/README.md](plugins/gse-in-un-minuto/README.md).
-Cosa copre, scelta per scelta: [ready.md](ready.md).
+Cosa copre, scelta per scelta: [l'elenco delle scelte provate](ready.md).
 
 **English.** A plugin for the Claude app that drafts Conto Termico 3.0 requests on the GSE's Portaltermico (Italy's
 renewable heat incentive) from a client's documents, for the professionals who file them. It never types credentials,

@@ -2,12 +2,16 @@
 browser, and no message carries a codice fiscale, an IBAN, a phone, an e-mail or a person's name.
 
     .venv/bin/python tools/messaggi.py modello                        an empty case file, every value to look for in the documents
-    .venv/bin/python tools/messaggi.py controllo CASE.json            pronta | mancano | da correggere | non coperta
-    .venv/bin/python tools/messaggi.py riepilogo CASE.json            what will be written, for one "sì"
+    .venv/bin/python tools/messaggi.py controllo CASE.json            pronta | mancano | da correggere | non coperta (riepilogo: the same)
+        --json                 the whole check: with «mancano», each question's key, options and heading (for clickable choices)
+        --modulo=FILE.txt      with more than 8 questions, they go in FILE.txt to fill in (and its keys in FILE.chiavi.json)
+    .venv/bin/python tools/messaggi.py dettagli CASE.json             every value that will be written (the summary's «dettagli»)
+    .venv/bin/python tools/messaggi.py allegati CASE.json             the attachments to have ready, grouped
     .venv/bin/python tools/messaggi.py chiusura CASE.json STATO.json  after the run, from CT3.runner.status()
 
 A case made from a client's documents carries `fonti`: {"pdc.scop"-style path or its start: the document's name, or "tecnico"}.
-Same order as Impresa in un minuto: one message with everything that is missing, one summary to confirm, one closing message.
+Same order as Impresa in un minuto: one message with everything that is missing, one short summary to confirm (what decides the
+request, what is proposed, the rest counted behind «dettagli»), one closing message.
 """
 import json
 import re
@@ -366,8 +370,11 @@ def _get(case, path):
     return case
 
 
+SAID = {"SI": "sì", "NO": "no"}  # the portal's SI and NO, as a person writes them
+
+
 def _yes(*options):
-    return " (" + " / ".join(options) + ")"
+    return " (" + " / ".join(SAID.get(o, o) for o in options) + ")"
 
 
 # (path, question). Asked only when the value is missing; never a codice fiscale or an IBAN, which the person types.
@@ -485,7 +492,7 @@ CHARGER_UNIT_QUESTIONS = (("connessione", "connessione monofase o trifase?"), ("
 PV_OWN = (("autoconsumo", "l'impianto è in autoconsumo?"), ("accumulo", "c'è un sistema di accumulo?"),
           ("potenza_disponibile_kw", "potenza disponibile sul punto di prelievo, in kW?"),
           ("componenti_nuovi_ce", "moduli e inverter sono nuovi e con marcatura CE (Direttiva 2014/35/UE)?"))
-PV_MODULE_QUESTIONS = (("registro", "i moduli sono iscritti al registro dell'art. 12 D.L. 181/2023 (NO, o lettera a, b, c)?"), ("tipologia", "tipologia del modulo?"),
+PV_MODULE_QUESTIONS = (("registro", "i moduli sono iscritti al registro dell'art. 12 D.L. 181/2023?"), ("tipologia", "tipologia del modulo?"),
                        ("marca", "marca?"), ("modello", "modello?"), ("potenza_w", "potenza del singolo modulo, in W?"), ("numero", "quanti moduli?"),
                        ("resistenza_pa", "resistenza al carico, in Pa?"), ("spesa", "spesa ammissibile, in euro?"),
                        ("garanzia_90", "garanzia del 90 % di rendimento dopo 10 anni?"), ("coefficiente", "coefficiente di perdita di potenza con la temperatura, in %/°C?"))
@@ -622,16 +629,21 @@ REFERENTE = ("nome", "cognome", "cellulare", "email")
 LONG_LIST = 12  # longer lists (categoria catastale, D.P.R. 412) aren't spelled out in a question
 
 
-def _with_options(path, q):
+def _options(path):
     options = CHOICES.get(pattern(path), ())
-    return q + _yes(*options) if 0 < len(options) <= LONG_LIST else q
+    return tuple(options) if 0 < len(options) <= LONG_LIST else ()
 
 
 def missing_items(case):
     """(path, question) for what the case doesn't hold yet, in the portal's order."""
+    return [(p, q + (_yes(*o) if o else "")) for p, q, o in _missing(case)]
+
+
+def _missing(case):
+    """(path, question, the portal's options when they are few) for what the case doesn't hold yet."""
     empty = (None, "", [])
     out = []
-    ask = lambda path, q: out.append((path, _with_options(path, q)))  # noqa: E731
+    ask = lambda path, q: out.append((path, q, _options(path)))  # noqa: E731
     b = case.get("edificio")
     if b is not None:
         made_up = str(b.get("descrizione", "")).startswith(MADE_UP_PREFIX) and b.get("foglio") in empty and b.get("particella") in empty
@@ -822,7 +834,7 @@ def missing_items(case):
             if g.get(k) in empty and k not in not_shown:
                 ask(f"{at}.{k}", f"Pompa di calore {i + 1}: {q}")
         if g.get("tipologia") == "Aria/aria" and g.get("denominazione") in empty:
-            out.append((f"{at}.denominazione", f"Pompa di calore {i + 1}: denominazione commerciale?" + _yes(*denominations(g))))
+            out.append((f"{at}.denominazione", f"Pompa di calore {i + 1}: denominazione commerciale?", tuple(denominations(g))))
         if needs_gwp(g) and g.get("gwp") is None:
             ask(f"{at}.gwp", f"Pompa di calore {i + 1}: GWP del refrigerante?")
     pdc = case.get("pdc", {})
@@ -848,9 +860,9 @@ def missing_items(case):
     # Two documents that disagree: the case holds no value, and the question says what each one shows.
     seen = {p: "" if p.startswith(PRIVATE_PATHS) else f": {_no_names(case, redact(str(t))).rstrip('.')}" for p, t in (case.get("_conflitti") or {}).items()
             if _get(case, p) in empty and not _told(case, p)}
-    out = [(p, "".join([q] + [f" I documenti non sono d'accordo{t}." for c, t in seen.items() if c == p or c.startswith(p + ".")])) for p, q in out]
-    asked = {p for p, _ in out}
-    out += [(p, f"{_question_for(p)} I documenti non sono d'accordo{t}.") for p, t in seen.items()
+    out = [(p, "".join([q] + [f" I documenti non sono d'accordo{t}." for c, t in seen.items() if c == p or c.startswith(p + ".")]), o) for p, q, o in out]
+    asked = {p for p, _, _ in out}
+    out += [(p, f"{_question_for(p)} I documenti non sono d'accordo{t}.", _options(p)) for p, t in seen.items()
             if p not in asked and not any(p.startswith(a + ".") for a in asked)]
     return out
 
@@ -1708,7 +1720,7 @@ def check(case, today=None):
     fix = [f"take out of the case: {k} (the person types it on the portal)" for k in kept_out(case)] if not shape_problems(case) else []
     outside = outside_coverage(case) if not fix and not shape_problems(case) else []
     if outside:
-        return {"stato": "non coperta", "messaggio": "Questa richiesta non posso prepararla:\n" + _bullets(outside)}
+        return {"stato": "non coperta", "messaggio": refusal(outside)}
     fix = fix or for_the_code(case, today)
     if fix:
         return {"stato": "da sistemare", "messaggio": "FOR CLAUDE, not for the professional. Fix these, then run again:\n" + _bullets(fix)}
@@ -1717,12 +1729,126 @@ def check(case, today=None):
     wrong = not_accepted(case, today)
     if ask:
         return {"stato": "mancano", "messaggio": f"Mi {'manca una cosa' if len(ask) == 1 else f'mancano {len(ask)} cose'}. Rispondimi in un solo messaggio:\n"
-                + _bullets(ask) + ("\n\nE c'è da correggere:\n" + _bullets(wrong) if wrong else "")}
+                + _bullets(ask) + ("\n\nE c'è da correggere:\n" + _bullets(wrong) if wrong else ""),
+                "domande": questions(case), "da_correggere": wrong}
     problems = [] if wrong else _problems(case, today)  # complete and in the right form: nothing is caught here
     wrong = wrong or [t for _, t in problems]
     if wrong:
         return {"stato": "da correggere", "messaggio": "Prima di compilare c'è da correggere:\n" + _bullets(wrong)}
-    return {"stato": "pronta", "messaggio": "Ho tutto: ecco il riepilogo.\n\n" + summary(case, today)}
+    return {"stato": "pronta", "messaggio": card(case, today), "dettagli": summary(case, today)}
+
+
+# --- The refusal, the questions, the form --------------------------------------------------------------------------
+# A refusal the rules make (accesso diretto doesn't take it), not one of GSE in un minuto's own limits.
+BY_THE_RULES = ("valutazione preliminare", "non è ammesso")
+
+
+def refusal(reasons):
+    """The exact case, whose limit it is, and what is left to do."""
+    ours = [r for r in reasons if not any(w in r for w in BY_THE_RULES)]
+    tail = ("Non è un limite del portale: è un caso che non ho ancora provato. Puoi compilarla tu sul Portaltermico." if ours else
+            "Lo dicono le regole del Conto Termico: in accesso diretto, a lavori conclusi, il GSE non la accetta.")
+    return "Questa richiesta non posso prepararla:\n" + _bullets(reasons) + "\n" + tail + " Non ho salvato nulla."
+
+
+# A short heading for each question with clickable options (at most 12 characters), by the part of the request it is about.
+HEADINGS = {"edificio": "Edificio", "ambito": "Edificio", "edificio_terziario": "Edificio", "zona_climatica": "Edificio", "soggetto": "Soggetto",
+            "tipo_operatore": "Soggetto", "contatto": "Contatti", "amministrativi": "Pagamenti", "impianto_esistente": "Impianto",
+            "involucro_esistente": "Involucro", "pdc": "Pompa calore", "ibrido": "Ibrido", "biomassa": "Biomassa", "solare": "Solare",
+            "scaldacqua": "Scaldacqua", "teleriscaldamento": "Teleriscald.", "microcogenerazione": "Microcogen.", "colonnine": "Colonnine",
+            "fotovoltaico": "Fotovoltaico", "relamping": "Illuminaz.", "bacs": "Automazione", "nzeb": "nZEB", "ape_de": "Diagnosi APE",
+            "involucro": "Isolamento", "serramenti": "Serramenti", "schermature": "Schermature", "esco": "ESCO"}
+
+
+def questions(case):
+    """What is missing, as data: each question, its key, the portal's options (few: «sì»/«no» as a person says them) and a heading."""
+    out = [{"chiave": p, "domanda": q, "opzioni": [{"etichetta": SAID.get(o, o).capitalize(), "valore": o} for o in opts],
+            "intestazione": HEADINGS.get(p.split(".")[0], "Richiesta")} for p, q, opts in _missing(case)]
+    out += [{"chiave": p, "domanda": f"Da confermare, non l'ho trovato in un documento: {_question_for(p)}", "opzioni": [], "intestazione": "Da confermare"}
+            for p in unsourced(case)]
+    return out
+
+
+FORM_OVER = 8  # more questions than this go in a file to fill in, never in the chat
+
+
+def form(case):
+    """(the text of the file to fill in, {line number: key}): a numbered line for each question, a «=» to write after."""
+    lines, keys, part = [], {}, None
+    for n, q in enumerate(questions(case), 1):
+        if q["intestazione"] != part:
+            part = q["intestazione"]
+            lines += ["", part]
+        options = " (" + " / ".join(o["etichetta"].lower() if o["valore"] in SAID else o["etichetta"] for o in q["opzioni"]) + ")" if q["opzioni"] else ""
+        lines.append(f"{n}. {q['domanda']}{options} = ")
+        keys[str(n)] = q["chiave"]
+    head = ["Dati da compilare per il Conto Termico 3.0",
+            "Scrivi il valore dopo il «=» di ogni riga, salva il file e scrivimi «fatto».",
+            "Le date come gg-mm-aaaa; per una scelta, copia una delle voci tra parentesi. Una riga che non sai, lasciala vuota."]
+    return "\n".join(head + lines) + "\n", keys
+
+
+def form_message(n, name="dati-da-compilare.txt"):
+    return (f"Mi mancano {n} dati che non stanno nei documenti. Li ho messi in un file da compilare, «{name}», nella sottocartella "
+            "gse-in-un-minuto della cartella del lavoro: scrivi il valore dopo il «=» di ogni riga, salvalo e scrivimi «fatto».")
+
+
+# --- The summary to confirm: what decides the request, what I propose, the rest counted ------------------------------
+def _documents(case, key):
+    """The documents a part's values come from (never «tecnico» or a deduction), at most two."""
+    found = []
+    for p in _leaves(case.get(key), key):
+        src = str(source_of(case, p) or "").strip()
+        if src and src.lower() != "tecnico" and not re.match(r"dedott[oa]\b", src, re.I) and src not in found:
+            found.append(src)
+    return found
+
+
+def _from(case, key):
+    docs = _documents(case, key)
+    return f" (da {' e '.join(docs[:2])}{' e altri' if len(docs) > 2 else ''})" if docs else ""
+
+
+def card(case, today=None):
+    """The summary to confirm, short so that it is read: the facts that decide the request with their documents, what I propose,
+    the rest counted. summary() is every value, for «dettagli»."""
+    today = today or date.today()
+    b = case.get("edificio")
+    facts = [f"edificio nuovo: {b['indirizzo']} {b['civico']}, {b['comune']} ({b['provincia']}), categoria {b['categoria']}, "
+             f"{number(b['superficie_utile_m2'])} m²{_from(case, 'edificio')}"] if b else []
+    facts += [line.split("; ")[0] + _from(case, key) for key, line in _headlines(case)]  # (what follows «;» is said after the run)
+    if has_ape_de(case):
+        facts.append("diagnosi energetica e APE" + _from(case, "ape_de"))
+    sourced = "fonti" in case
+    mine = ["documenti discordi, vale la tua risposta: " + x for x in settled(case)] + ["dedotto: " + x for x in deduced(case)] \
+        + ["do per scontato: " + x for x in assumptions(case)]
+    values = list(_leaves(_body(case)))
+    told = sum(1 for p in values if _told(case, p))
+    count = f"Il resto ({len(values)} risposte" + (f": {len(values) - told} dai documenti, {told} dalle tue)" if sourced and told else
+                                                    ": dai documenti)" if sourced else ")")
+    left = (deadline(case) - today).days
+    estimate_line = _estimate_line(case)
+    parts = ["Ho tutto. Ecco cosa salvo sul GSE.",
+             ("Dai tuoi documenti:" if sourced else "In breve:") + "\n" + _bullets(facts)]
+    if mine:
+        parts.append("Da controllare (le propongo io):\n" + _bullets(mine))
+    parts.append(count + ". Scrivi «dettagli» per leggerle.")
+    parts.append(estimate_line[0].upper() + estimate_line[1:] + ".\n"
+                 + f"Da inviare entro il {deadline(case):%d-%m-%Y} ({'oggi' if left == 0 else 'tra 1 giorno' if left == 1 else f'tra {left} giorni'}).")
+    parts.append(_saves(case) + "\nScrivi «sì» e apro il portale; se una risposta va cambiata, dimmelo.")
+    return si_no("\n\n".join(parts))
+
+
+def _saves(case):
+    role_self = case.get("tipo_operatore", "Soggetto Delegato") == "Soggetto Responsabile"
+    return (("Salvo sul GSE l'edificio, poi la bozza della richiesta" if case.get("edificio") else "Salvo sul GSE la bozza della richiesta")
+            + ": prima di ogni creazione te lo chiedo, e non invio nulla. "
+            + ("I dati bancari li scrivi tu." if role_self else "Codice fiscale del cliente e dati bancari li scrivi tu."))
+
+
+def si_no(text):
+    """The portal's SI and NO as a person writes them, where they stand as a value (never inside a name or a code)."""
+    return re.sub(r"(?<=[:(\s])(SI|NO)(?=[;,.)\s]|$)", lambda m: SAID[m.group(1)], text)
 
 
 # --- Before: the summary --------------------------------------------------------------------------------------------
@@ -1803,7 +1929,7 @@ def summary(case, today=None):
             f"{b['stato_catastale']}: {cadastre}{b['numero_sub']} sub ({b['sub']}), categoria {b['categoria']}, dal {b['data_accatastamento']}",
             f"uso {b['uso_dpr_412']}, ambito {b['ambito']}, {b['tipologia_edilizia']}{' (' + str(b['tipologia_altro']) + ')' if b['tipologia_edilizia'] == 'Altro' else ''}, {b['relativo_a']}{stairs}, del {b['anno_realizzazione']}, "
             f"{number(b['superficie_utile_m2'])} m², {number(b['volume_netto_m3'])} m³",
-            f"Pubblica Amministrazione o Terzo Settore: {b['pa']}; piccolo Comune o attività pubblicistiche: {b['comune_piccolo_o_pubblicistico']}; "
+            f"Pubblica Amministrazione o Terzo Settore: {b['pa']}", f"piccolo Comune o attività pubblicistiche: {b['comune_piccolo_o_pubblicistico']}",
             f"impianto di più edifici: {b['impianto_piu_edifici']}" + (f" ({b['numero_edifici']})" if b["impianto_piu_edifici"] == "SI" else "")]))
     role = "per te" if case.get("tipo_operatore", "Soggetto Delegato") == "Soggetto Responsabile" else "come Soggetto Delegato"
     said = [f"{label}: {get(p)}" for p, label in (("soggetto.tipologia", "soggetto"), ("soggetto.chi_ha_pagato", "spese"), ("soggetto.assimilabile", "assimilabile a"),
@@ -1812,7 +1938,7 @@ def summary(case, today=None):
                                        ("generatori a biomassa", bio), ("solare termico", sun), ("allaccio al teleriscaldamento efficiente", district),
                                        ("microcogenerazione a fonte rinnovabile", cog), ("colonnine di ricarica", has_chargers(case)),
                                        ("fotovoltaico", has_pv(case)), ("illuminazione efficiente", relamp), ("building automation", bacs), ("edificio a energia quasi zero (nZEB)", nzeb)) if on])
-    out.append(("Richiesta", [f"accesso diretto, {what}, {role}" + ("; " + "; ".join(said) if said else "")]))
+    out.append(("Richiesta", [f"accesso diretto, {what}, {role}", *said]))
     if has_owner_block(case):  # (no codice fiscale or Partita IVA: the person's)
         o = owner(case)
         out.append(("Proprietario dell'immobile", [", ".join(x for x in (o.get("ragione_sociale"), o.get("operativita"), o.get("settore"),
@@ -2001,10 +2127,8 @@ def summary(case, today=None):
     ask += ["do per scontato: " + x for x in assumptions(case)]
     out.append(("Da confermare", ask))
     text = "\n\n".join(f"{title}\n{_bullets(lines)}" for title, lines in out)
-    saves = ("Salvo sul GSE l'edificio, poi la bozza della richiesta" if b else "Salvo sul GSE la bozza della richiesta") \
-        + "; prima di ogni creazione te lo chiedo, e non invio nulla. I contatti e la data di nascita vanno come me li hai dati. " \
-        + ("I dati bancari li scrivi tu." if role == "per te" else "Codice fiscale del cliente e dati bancari li scrivi tu.")
-    return text + "\n\n" + saves + " Confermi tutto, anche i punti «Da confermare»?"
+    return si_no(text + "\n\nI contatti e la data di nascita vanno come me li hai dati. " + _saves(case)
+                 + "\nScrivi «sì» e apro il portale; se una risposta va cambiata, dimmelo.")
 
 
 def _envelope_works_summary(case):
@@ -2359,6 +2483,60 @@ STOP_OTHER = "La compilazione si è fermata: guarda il passaggio aperto sul port
 STEP_AT = re.compile(r"^stopped: ([^:]+):")
 
 
+def _headlines(case):
+    """(part, one line) for each intervention: what it is, how big, its cost and its end; the closing's and the summary's."""
+    look = []
+    if has_heat_pumps(case):
+        pdc = case["pdc"]
+        look += [("pdc", f"pompa di calore: {len(pdc['generatori'])} in sostituzione, {number(sum(Decimal(str(g['potenza_kw'])) for g in pdc['generatori']))} kW in totale, "
+                         f"costo {euro(pdc['costo_totale'])}, fine lavori {pdc['fine_lavori']}")]
+    if has_water_heaters(case):
+        water = case["scaldacqua"]
+        look += [("scaldacqua", f"scaldacqua: {len(water['generatori'])} in sostituzione, costo {euro(water['costo_totale'])}, fine lavori {water['fine_lavori']}")]
+    if has_hybrids(case):
+        hyb = case["ibrido"]
+        look += [("ibrido", f"sistemi ibridi: {len(hyb['generatori'])} in sostituzione ({hyb['sistema']}), {number(hybrid_kw(case))} kW di pompa di calore, "
+                 f"costo {euro(hyb['costo_totale'])}, fine lavori {hyb['fine_lavori']}")]
+    if has_biomass(case):
+        b_page = case["biomassa"]
+        look += [("biomassa", f"biomassa: {len(b_page['generatori'])} in sostituzione, {number(biomass_kw(case))} kW in totale, costo {euro(b_page['costo_totale'])}, fine lavori {b_page['fine_lavori']}")]
+    if has_solar(case):
+        s_page = case["solare"]
+        look += [("solare", f"solare termico: {number(sum(solar_area(g) for g in s_page['collettori']))} m² lordi, costo {euro(s_page['costo_totale'])}, fine lavori {s_page['fine_lavori']}")]
+    if has_district_heating(case):
+        tele = case["teleriscaldamento"]
+        look += [("teleriscaldamento", f"teleriscaldamento: sottostazione di {number(tele['potenza_kw'])} kW, costo {euro(tele['costo_totale'])}, fine lavori {tele['fine_lavori']}")]
+    if has_relamping(case):
+        rel = case["relamping"]
+        look += [("relamping", f"illuminazione: {rel['tipologia']}, {rel['uso']}, {number(rel['potenza_kw'])} kW, costo {euro(rel['costo_totale'])}, fine lavori {rel['fine_lavori']}; "
+                 "i requisiti delle lampade che hai scritto tu")]
+    if has_chargers(case):
+        col = case["colonnine"]
+        look += [("colonnine", f"colonnine: {len(col['colonnine'])}, costo {euro(col['costo_totale'])}, fine lavori {col['fine_lavori']}; le tre dichiarazioni spuntate da te")]
+    if has_pv(case):
+        pv = case["fotovoltaico"]
+        look += [("fotovoltaico", f"fotovoltaico: {number(pv_kw(pv))} kW, costo {euro(pv_cost(pv))}, fine lavori {pv['fine_lavori']}")]
+    if has_envelope_works(case):
+        inv = case["involucro"]
+        look += [("involucro", f"isolamento: {', '.join(k for k, _ in envelope_kinds(case))}, costo {euro(inv['costo_totale'])}, fine lavori {inv['fine_lavori']}")]
+    if has_windows(case):
+        ser = case["serramenti"]
+        look += [("serramenti", f"serramenti: {number(ser['nuovo']['numero'])}, costo {euro(ser['costo_totale'])}, fine lavori {ser['fine_lavori']}")]
+    if has_shading(case):
+        sh = case["schermature"]
+        look += [("schermature", f"schermature: {number(sh['nuova']['estensione_m2'])} m², costo {euro(sh['costo_totale'])}, fine lavori {sh['fine_lavori']}")]
+    if has_microcog(case):
+        mc = case["microcogenerazione"]
+        look += [("microcogenerazione", f"microcogenerazione: {number(sum(Decimal(str(g['potenza_kwe'])) for g in mc['generatori']))} kWe, costo {euro(mc['costo_totale'])}, fine lavori {mc['fine_lavori']}")]
+    if has_bacs(case):
+        auto = case["bacs"]
+        look += [("bacs", f"building automation: {auto['sistemi']}, costo {euro(auto['costo_totale'])}, fine lavori {auto['fine_lavori']}")]
+    if has_nzeb(case):
+        nz = case["nzeb"]
+        look += [("nzeb", f"edificio a energia quasi zero (nZEB): costo {euro(nz['costo_totale'])}, fine lavori {nz['fine_lavori']}")]
+    return look
+
+
 def closing(case, status, today=None):
     """After a run, from CT3.runner.status(): what is done, what to check, what is left to the person."""
     need, why, done = status.get("need") or {}, status.get("why") or "", status.get("done") or []
@@ -2383,52 +2561,7 @@ def closing(case, status, today=None):
             return f"La richiesta è stata creata: controlla in «Visualizza Richieste» che sia sull'edificio giusto, poi scrivimi «fatto». {saved} Non ho inviato nulla."
         return f"La bozza non è finita: mi sono fermato{where}.\n{text}\n{saved} Non ho inviato nulla."
     est = estimate(case) if case.get("zona_climatica") or not has_heat_pumps(case) else None
-    look = []
-    if has_heat_pumps(case):
-        pdc = case["pdc"]
-        look += [f"pompa di calore: {len(pdc['generatori'])} in sostituzione, {number(sum(Decimal(str(g['potenza_kw'])) for g in pdc['generatori']))} kW in totale",
-                 f"costo {euro(pdc['costo_totale'])}, fine lavori {pdc['fine_lavori']}"]
-    if has_water_heaters(case):
-        water = case["scaldacqua"]
-        look += [f"scaldacqua: {len(water['generatori'])} in sostituzione, costo {euro(water['costo_totale'])}, fine lavori {water['fine_lavori']}"]
-    if has_hybrids(case):
-        hyb = case["ibrido"]
-        look += [f"sistemi ibridi: {len(hyb['generatori'])} in sostituzione ({hyb['sistema']}), {number(hybrid_kw(case))} kW di pompa di calore, "
-                 f"costo {euro(hyb['costo_totale'])}, fine lavori {hyb['fine_lavori']}"]
-    if has_biomass(case):
-        b_page = case["biomassa"]
-        look += [f"biomassa: {len(b_page['generatori'])} in sostituzione, {number(biomass_kw(case))} kW in totale, costo {euro(b_page['costo_totale'])}, fine lavori {b_page['fine_lavori']}"]
-    if has_solar(case):
-        s_page = case["solare"]
-        look += [f"solare termico: {number(sum(solar_area(g) for g in s_page['collettori']))} m² lordi, costo {euro(s_page['costo_totale'])}, fine lavori {s_page['fine_lavori']}"]
-    if has_district_heating(case):
-        tele = case["teleriscaldamento"]
-        look += [f"teleriscaldamento: sottostazione di {number(tele['potenza_kw'])} kW, costo {euro(tele['costo_totale'])}, fine lavori {tele['fine_lavori']}"]
-    if has_relamping(case):
-        rel = case["relamping"]
-        look += [f"illuminazione: {rel['tipologia']}, {rel['uso']}, {number(rel['potenza_kw'])} kW, costo {euro(rel['costo_totale'])}, fine lavori {rel['fine_lavori']}; "
-                 "i requisiti delle lampade che hai scritto tu"]
-    if has_chargers(case):
-        col = case["colonnine"]
-        look += [f"colonnine: {len(col['colonnine'])}, costo {euro(col['costo_totale'])}, fine lavori {col['fine_lavori']}; le tre dichiarazioni spuntate da te"]
-    if has_pv(case):
-        pv = case["fotovoltaico"]
-        look += [f"fotovoltaico: {number(pv_kw(pv))} kW, costo {euro(pv_cost(pv))}, fine lavori {pv['fine_lavori']}"]
-    if has_envelope_works(case):
-        inv = case["involucro"]
-        look += [f"isolamento: {', '.join(k for k, _ in envelope_kinds(case))}, costo {euro(inv['costo_totale'])}, fine lavori {inv['fine_lavori']}"]
-    if has_windows(case):
-        ser = case["serramenti"]
-        look += [f"serramenti: {number(ser['nuovo']['numero'])}, costo {euro(ser['costo_totale'])}, fine lavori {ser['fine_lavori']}"]
-    if has_shading(case):
-        sh = case["schermature"]
-        look += [f"schermature: {number(sh['nuova']['estensione_m2'])} m², costo {euro(sh['costo_totale'])}, fine lavori {sh['fine_lavori']}"]
-    if has_microcog(case):
-        mc = case["microcogenerazione"]
-        look += [f"microcogenerazione: {number(sum(Decimal(str(g['potenza_kwe'])) for g in mc['generatori']))} kWe, costo {euro(mc['costo_totale'])}, fine lavori {mc['fine_lavori']}"]
-    if has_bacs(case):
-        auto = case["bacs"]
-        look += [f"building automation: {auto['sistemi']}, costo {euro(auto['costo_totale'])}, fine lavori {auto['fine_lavori']}"]
+    look = [x for _, x in _headlines(case)]
     look.append(f"l'incentivo calcolato dal portale (mia stima: circa {euro(est)})" if est is not None else "l'incentivo calcolato dal portale")
     left = []
     if at_bank:
@@ -2437,22 +2570,80 @@ def closing(case, status, today=None):
              "genera la richiesta, firmala e inserisci il «Codice DSAN»", "carica gli allegati", "rileggi il riepilogo e invia"]
     return ("La bozza è compilata" + (" fino ai dati bancari" if at_bank else " fino alle dichiarazioni") + ". Ogni valore che ho scritto è stato riletto; le righe che c'erano già le hai confermate tu. Non è stata inviata.\n\n"
             "Controlla sul portale:\n" + _bullets(look) + "\n\nResta a te:\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(left, 1))
-            + "\n\nAllegati da avere pronti (Regole Applicative §6.1" + (" e §9.1.4" if has_envelope_works(case) else "") + (" e §9.2.4" if has_windows(case) else "")
-            + (" e §9.3.4" if has_shading(case) else "") + (" e §9.4.4" if has_nzeb(case) else "") + (" e §9.5.4" if has_relamping(case) else "") + (" e §9.6.4" if has_bacs(case) else "") + (" e §9.7.4" if has_chargers(case) else "") + (" e §9.8.4" if has_pv(case) else "") + (" e §9.9.4" if has_heat_pumps(case) else "") + (" e §9.10.4" if has_hybrids(case) else "") + (" e §9.11.4" if has_biomass(case) else "") + (" e §9.12.4" if has_solar(case) else "") + (" e §9.13.4" if has_water_heaters(case) else "") + (" e §9.14.4" if has_district_heating(case) else "") + (" e §9.15.4" if has_microcog(case) else "") + "):\n" + _bullets(attachments(case, _heat_pump_estimate(case)))
+            + "\n\n" + attachments_line(case)
             + f"\n\nInvia entro il {deadline(case):%d-%m-%Y} (90 giorni dalla fine dei lavori).")
+
+
+def _sections(case):
+    """The Regole Applicative's paragraphs on the attachments of this request."""
+    return ["§" + n for n in ["6.1"] + [n for n, on in (("9.1.4", has_envelope_works(case)), ("9.2.4", has_windows(case)), ("9.3.4", has_shading(case)), ("9.4.4", has_nzeb(case)),
+                                      ("9.5.4", has_relamping(case)), ("9.6.4", has_bacs(case)), ("9.7.4", has_chargers(case)), ("9.8.4", has_pv(case)),
+                                      ("9.9.4", has_heat_pumps(case)), ("9.10.4", has_hybrids(case)), ("9.11.4", has_biomass(case)), ("9.12.4", has_solar(case)),
+                                      ("9.13.4", has_water_heaters(case)), ("9.14.4", has_district_heating(case)), ("9.15.4", has_microcog(case))) if on]]
+
+
+def _and(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " e " + items[-1]
+
+
+PHOTOS = "un unico PDF di foto"
+KEEP = "da conservare, non da caricare: "
+
+
+def attachment_groups(case):
+    """(to upload, photos, to keep): attachments() once each, the photos and what is only kept apart."""
+    seen = list(dict.fromkeys(attachments(case, _heat_pump_estimate(case))))
+    if any(x.startswith("la visura catastale dell'edificio") for x in seen):
+        seen = [x for x in seen if x != "la visura catastale (edificio terziario)"]  # (the chargers' says more)
+    photos = [x for x in seen if x.startswith(PHOTOS)]
+    kept = [x[len(KEEP):] for x in seen if x.startswith(KEEP)]
+    return [x for x in seen if x not in photos and not x.startswith(KEEP)], photos, kept
+
+
+def attachments_line(case):
+    upload, photos, kept = attachment_groups(case)
+    return (f"Allegati: {len(upload) + len(photos)} da caricare{', più documenti da conservare' if kept else ''} (Regole Applicative {_and(_sections(case))}). "
+            "Scrivi «allegati» e te li elenco.")
+
+
+def attachments_text(case):
+    """The list behind «allegati»: what to upload, the photos, what to keep."""
+    upload, photos, kept = attachment_groups(case)
+    text = f"Allegati da avere pronti (Regole Applicative {_and(_sections(case))}).\n\nDa caricare:\n" + _bullets(upload)
+    if photos:
+        text += "\n\nFoto, " + ("un unico PDF:" if len(photos) == 1 else "un unico PDF per ciascun intervento:") + "\n" + _bullets(
+            x[len(PHOTOS):].lstrip(" :").replace("dello scaldacqua: ", "scaldacqua: ", 1) or x for x in photos)
+    if kept:
+        text += "\n\nDa conservare, non da caricare:\n" + _bullets(kept)
+    return text
 
 
 def main(argv):
     if argv[1:] == ["modello"]:
         print(json.dumps(template(), ensure_ascii=False, indent=2))
         return 0
-    if len(argv) < 3 or argv[1] not in ("controllo", "riepilogo", "chiusura") or (argv[1] == "chiusura" and len(argv) < 4):
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    flags = dict(a[2:].partition("=")[::2] for a in argv[1:] if a.startswith("--"))
+    if not args or args[0] not in ("controllo", "riepilogo", "dettagli", "allegati", "chiusura") or len(args) < (3 if args[0] == "chiusura" else 2):
         print(__doc__)
         return 2
+    argv = [argv[0], *args]
     case = load_case(argv[2])
-    if argv[1] in ("controllo", "riepilogo"):  # a summary only of a case that is ready
+    if argv[1] in ("controllo", "riepilogo", "dettagli", "allegati"):  # the details and the attachments only of a case that is ready
         r = check(case)
-        print(r["messaggio"], file=sys.stderr if r["stato"] == "da sistemare" else sys.stdout)
+        if r["stato"] == "pronta" and argv[1] in ("dettagli", "allegati"):
+            r["messaggio"] = r["dettagli"] if argv[1] == "dettagli" else attachments_text(case)
+        if r["stato"] == "mancano" and flags.get("modulo") and len(r["domande"]) > FORM_OVER:
+            text, keys = form(case)
+            Path(flags["modulo"]).write_text(text, encoding="utf-8")
+            Path(flags["modulo"]).with_suffix(".chiavi.json").write_text(json.dumps(keys, ensure_ascii=False, indent=1), encoding="utf-8")
+            r["messaggio"] = form_message(len(r["domande"]), Path(flags["modulo"]).name) + (
+                "\n\nE c'è da correggere:\n" + _bullets(r["da_correggere"]) if r["da_correggere"] else "")
+            r["modulo"] = flags["modulo"]
+        if "json" in flags:
+            print(json.dumps(r, ensure_ascii=False, indent=1))
+        else:
+            print(r["messaggio"], file=sys.stderr if r["stato"] == "da sistemare" else sys.stdout)
         return {"pronta": 0, "da sistemare": 3}.get(r["stato"], 1)
     print(closing(case, json.loads(Path(argv[3]).read_text(encoding="utf-8"))))
     return 0

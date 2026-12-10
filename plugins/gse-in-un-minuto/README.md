@@ -35,8 +35,8 @@ nulla.
 
 **Coperto** vuol dire: ogni scelta che GSE in un minuto compila è stata compilata sul Portaltermico vero, con edifici e
 dati inventati, rileggendo ogni valore e l'incentivo calcolato dal portale. Nessuna richiesta reale è ancora stata
-inviata con GSE in un minuto. Il dettaglio, scelta per scelta, è in
-[ready.md](https://github.com/liammaher/gse-in-un-minuto/blob/main/ready.md).
+inviata con GSE in un minuto. Il dettaglio, scelta per scelta, è
+[nell'elenco delle scelte provate](https://github.com/liammaher/gse-in-un-minuto/blob/main/ready.md).
 
 ## Installazione
 
@@ -65,23 +65,25 @@ da python.org.
 
 1. Metti i documenti di ogni lavoro in una cartella: visura, schede tecniche, foto delle targhe, libretto d'impianto,
    fatture, bonifici, dichiarazione di conformità, asseverazioni. Apri nell'app quella cartella. I documenti non si
-   toccano: Claude non li sposta e non li rinomina; i suoi due file di lavoro stanno in una sottocartella,
+   toccano: Claude non li sposta e non li rinomina; i suoi file di lavoro stanno in una sottocartella,
    «gse-in-un-minuto», che puoi cancellare a lavoro finito.
 2. Scrivi una riga: «Prepara il Conto Termico per la pompa di calore dei Rossi». Se vuoi solo sapere cosa legge Claude
    dai documenti e cosa manca, senza aprire il portale, scrivi «solo un controllo».
-3. Claude risponde con un solo messaggio: cosa ha letto, cosa manca, le poche domande, e un riepilogo da confermare con
-   un «sì».
+3. Claude risponde con un solo messaggio: cosa ha letto e cosa manca. Le domande con poche risposte possibili le
+   scegli con un clic; se mancano più di otto dati, li trovi in un file da compilare. Poi un riepilogo breve da confermare
+   con un «sì»: quello che decide la richiesta, con il documento da cui viene, e quello che Claude propone. Il resto lo
+   leggi scrivendo «dettagli».
 4. Accedi con SPID nel browser dell'app (non in Chrome) e scrivi a Claude «fatto». Prima di salvare l'edificio e prima
    di creare la richiesta Claude ti chiede un «sì». Quando il portale chiede il codice fiscale del cliente o l'IBAN, li
    scrivi tu e poi scrivi «fatto».
 5. Quando la bozza è pronta, Claude ti scrive cosa controllare e cosa resta a te sul portale: le dichiarazioni, la DSAN,
-   gli allegati, la firma e l'invio.
+   gli allegati, la firma e l'invio. L'elenco degli allegati da avere pronti te lo dà se scrivi «allegati».
 
 ## Dove vanno i dati dei tuoi clienti
 
 Claude legge i documenti nella conversazione: i loro dati (anche codici fiscali e IBAN scritti nei documenti) passano
 dall'app Claude, e quelli che servono vanno sul portale del GSE. Codice fiscale del cliente, dati bancari, SPID e
-password non li scrive mai Claude. Sul tuo computer restano solo i due file nella sottocartella «gse-in-un-minuto» del
+password non li scrive mai Claude. Sul tuo computer restano solo i file di lavoro nella sottocartella «gse-in-un-minuto» del
 lavoro. Sei titolare del trattamento dei dati dei tuoi clienti: valuta tu se e come usare l'app Claude per questo, e
 nelle impostazioni dell'app spegni «Aiuta a migliorare Claude» se non vuoi che le conversazioni siano usate per
 addestrare i modelli.

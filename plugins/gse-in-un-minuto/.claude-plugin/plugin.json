@@ -1,7 +1,7 @@
 {
   "name": "gse-in-un-minuto",
   "displayName": "GSE in un minuto",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Per tecnici e professionisti che le richieste al GSE le presentano già: Claude compila sul Portaltermico, dai documenti del cliente, la bozza di una richiesta del Conto Termico 3.0 (accesso diretto, lavori conclusi), e tu controlli. Si ferma ai passi che spettano solo a te (accesso con SPID, codice fiscale del cliente, dati bancari, dichiarazioni, firma, invio). Strumento indipendente, non del GSE. Non è una consulenza: Claude può sbagliare.",
   "author": {
     "name": "Liam Maher"
