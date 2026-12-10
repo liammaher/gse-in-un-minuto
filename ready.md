@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Plugin version | 0.1.1 |
+| Plugin version | 0.1.2 |
 | Generated | 2026-12-10 |
 | Service | Conto Termico 3.0 (accesso diretto, lavori conclusi) |
 | Forms counted | CT3AnagraficaClimatizzatoreModal v5, CT3Block1AD v2, CT3Block2AD v4, CT3Block3AD v4, CT3CollettoriSolariModal v7, CT3InterventoBiomasseADModal v11, CT3InterventoIbridiADModal v14, CT3InterventoMicroCogADModal v5, CT3InterventoPDCxACSADModal v7, CT3InterventoPdcADModal v16, CT3InterventoTELEADModal v3, CT3StepAnagraficaEdifici v8, CT3StepIdentificazioneSoggetto v10 |

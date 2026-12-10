@@ -1799,6 +1799,7 @@ def _documents(case, key):
     found = []
     for p in _leaves(case.get(key), key):
         src = str(source_of(case, p) or "").strip()
+        src = re.sub(r"(\.(pdf|p7m|xml|jpe?g|png|docx?|txt|eml))+$", "", src, flags=re.I).replace("_", " ").strip()  # a document, never a file name
         if src and src.lower() != "tecnico" and not re.match(r"dedott[oa]\b", src, re.I) and src not in found:
             found.append(src)
     return found
